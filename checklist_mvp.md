@@ -94,6 +94,26 @@ Alur status: `BARU → DIBALAS → DITERIMA / DITOLAK`, dan `BARU / DIBALAS → 
 | AC5 | Id tidak ada → 404; data tidak valid → 400; body bukan JSON → 400 | ✅ PASSED |
 | AC6 | Daftar bisa difilter per status; status tidak dikenal → 400 | ✅ PASSED |
 
+## US6 — Login admin & pengguna (v1.1)
+
+> Sebagai **pemilik UMKM**, saya ingin **punya akun sendiri** agar **permintaan penawaran saya tidak terlihat atau diubah
+> orang lain**; sebagai **admin**, saya ingin **melihat dan membalas semua permintaan** dari satu panel.
+
+Test: `tests/acceptance/auth.test.ts` (10 AC) + `tests/unit/auth-rules.test.ts` (aturan peran, password, open redirect).
+
+| ID | Acceptance criteria | Status |
+| -- | ------------------- | ------ |
+| AC1 | Login benar → 200 + cookie sesi HttpOnly/SameSite=Lax; respons tanpa hash password | ✅ PASSED |
+| AC2 | Password salah dan email tidak terdaftar → 401 dengan pesan yang sama; field kosong → 400 | ✅ PASSED |
+| AC3 | Password disimpan sebagai hash scrypt; token sesi disimpan sebagai hash | ✅ PASSED |
+| AC4 | Daftar akun UMKM dengan data valid → 201 dan langsung login sebagai PENGGUNA | ✅ PASSED |
+| AC5 | Data daftar tidak valid → 400 per field; email terpakai → 409; peran tidak bisa dipilih sendiri | ✅ PASSED |
+| AC6 | Tanpa login (atau token palsu) API permintaan → 401 | ✅ PASSED |
+| AC7 | Pengguna hanya melihat permintaannya sendiri (milik orang lain → 404); admin melihat semua | ✅ PASSED |
+| AC8 | Admin membalas; pengguna menerima/menolak/membatalkan; aksi di luar peran → 403 | ✅ PASSED |
+| AC9 | Daftar akun hanya untuk admin (pengguna 403, tamu 401) | ✅ PASSED |
+| AC10 | Logout menghapus sesi di database; sesi kedaluwarsa ditolak | ✅ PASSED |
+
 ---
 
 ## Cakupan penyelesaian

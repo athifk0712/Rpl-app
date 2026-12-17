@@ -1,10 +1,13 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
-import { Search, Store, Menu, X } from "lucide-react";
+import { usePathname, useRouter } from "next/navigation";
+import { LogIn, LogOut, Store, Menu, X, UserRound } from "lucide-react";
 import { useState } from "react";
+import { logout } from "@/lib/api";
+import { ROLE_LABEL } from "@/lib/auth-rules";
 import { cn } from "@/lib/utils";
+import type { SessionUser } from "@/types";
 
 const NAV_LINKS = [
   { href: "/", label: "Beranda" },
@@ -13,13 +16,28 @@ const NAV_LINKS = [
   { href: "/permintaan", label: "Permintaan" },
 ];
 
+const ADMIN_LINK = { href: "/admin", label: "Admin" };
+
 function isActive(pathname: string, href: string) {
   return href === "/" ? pathname === "/" : pathname.startsWith(href);
 }
 
-export default function Header() {
+// user diisi oleh layout (server) dari cookie sesi; null = tamu.
+export default function Header({ user }: { user: SessionUser | null }) {
   const pathname = usePathname();
+  const router = useRouter();
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [leaving, setLeaving] = useState(false);
+  const links = user?.role === "ADMIN" ? [...NAV_LINKS, ADMIN_LINK] : NAV_LINKS;
+
+  const handleLogout = async () => {
+    setLeaving(true);
+    await logout();
+    setMobileOpen(false);
+    setLeaving(false);
+    router.push("/");
+    router.refresh();
+  };
 
   return (
     <header className="sticky top-0 z-50 border-b border-line bg-surface/90 backdrop-blur supports-[backdrop-filter]:bg-surface/80">
@@ -35,7 +53,7 @@ export default function Header() {
 
           {/* Desktop nav */}
           <nav aria-label="Navigasi utama" className="hidden h-full items-stretch gap-8 md:ml-6 md:flex">
-            {NAV_LINKS.map(({ href, label }) => {
+            {links.map(({ href, label }) => {
               const active = isActive(pathname, href);
               return (
                 <Link
@@ -56,15 +74,46 @@ export default function Header() {
             })}
           </nav>
 
-          {/* CTA */}
-          <div className="ml-auto hidden md:block">
-            <Link
-              href="/suppliers"
-              className="inline-flex h-10 items-center gap-2 rounded-lg bg-primary px-4 text-sm font-semibold text-on-primary transition-colors duration-150 hover:bg-primary-hover"
-            >
-              <Search className="h-4 w-4" aria-hidden="true" />
-              Cari Bahan Baku
-            </Link>
+          {/* Akun */}
+          <div className="ml-auto hidden items-center gap-3 md:flex">
+            {user ? (
+              <>
+                <div className="flex items-center gap-2 text-right">
+                  <span className="flex h-8 w-8 items-center justify-center rounded-full bg-surface-muted text-ink-muted">
+                    <UserRound className="h-4 w-4" aria-hidden="true" />
+                  </span>
+                  <span className="leading-tight">
+                    <span className="block max-w-40 truncate text-sm font-semibold text-ink">{user.name}</span>
+                    <span className="block text-xs text-ink-subtle">{ROLE_LABEL[user.role]}</span>
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={handleLogout}
+                  disabled={leaving}
+                  className="inline-flex h-10 items-center gap-2 rounded-lg border border-line-strong px-3 text-sm font-semibold text-ink transition-colors hover:bg-surface-muted disabled:opacity-60"
+                >
+                  <LogOut className="h-4 w-4" aria-hidden="true" />
+                  Keluar
+                </button>
+              </>
+            ) : (
+              <>
+                <Link
+                  href="/daftar"
+                  className="inline-flex h-10 items-center rounded-lg px-3 text-sm font-semibold text-ink transition-colors hover:bg-surface-muted"
+                >
+                  Daftar
+                </Link>
+                <Link
+                  href="/masuk"
+                  className="inline-flex h-10 items-center gap-2 rounded-lg bg-primary px-4 text-sm font-semibold text-on-primary transition-colors duration-150 hover:bg-primary-hover"
+                >
+                  <LogIn className="h-4 w-4" aria-hidden="true" />
+                  Masuk
+                </Link>
+              </>
+            )}
           </div>
 
           {/* Mobile toggle */}
@@ -84,7 +133,7 @@ export default function Header() {
       {/* Mobile menu */}
       {mobileOpen && (
         <nav id="menu-mobile" aria-label="Navigasi utama" className="border-t border-line bg-surface px-4 pb-4 pt-2 md:hidden">
-          {NAV_LINKS.map(({ href, label }) => {
+          {links.map(({ href, label }) => {
             const active = isActive(pathname, href);
             return (
               <Link
@@ -101,14 +150,39 @@ export default function Header() {
               </Link>
             );
           })}
-          <Link
-            href="/suppliers"
-            onClick={() => setMobileOpen(false)}
-            className="mt-2 flex h-11 items-center justify-center gap-2 rounded-lg bg-primary text-sm font-semibold text-on-primary"
-          >
-            <Search className="h-4 w-4" aria-hidden="true" />
-            Cari Bahan Baku
-          </Link>
+          {user ? (
+            <div className="mt-2 border-t border-line pt-3">
+              <p className="px-3 text-sm font-semibold text-ink">{user.name}</p>
+              <p className="px-3 text-xs text-ink-subtle">{ROLE_LABEL[user.role]} · {user.email}</p>
+              <button
+                type="button"
+                onClick={handleLogout}
+                disabled={leaving}
+                className="mt-3 flex h-11 w-full items-center justify-center gap-2 rounded-lg border border-line-strong text-sm font-semibold text-ink disabled:opacity-60"
+              >
+                <LogOut className="h-4 w-4" aria-hidden="true" />
+                Keluar
+              </button>
+            </div>
+          ) : (
+            <div className="mt-2 grid grid-cols-2 gap-2">
+              <Link
+                href="/daftar"
+                onClick={() => setMobileOpen(false)}
+                className="flex h-11 items-center justify-center rounded-lg border border-line-strong text-sm font-semibold text-ink"
+              >
+                Daftar
+              </Link>
+              <Link
+                href="/masuk"
+                onClick={() => setMobileOpen(false)}
+                className="flex h-11 items-center justify-center gap-2 rounded-lg bg-primary text-sm font-semibold text-on-primary"
+              >
+                <LogIn className="h-4 w-4" aria-hidden="true" />
+                Masuk
+              </Link>
+            </div>
+          )}
         </nav>
       )}
     </header>

@@ -1,8 +1,8 @@
 import { beforeAll, describe, expect, it } from "vitest";
-import { NextRequest } from "next/server";
 import { GET, POST } from "@/app/api/quote-requests/route";
 import { prisma } from "@/server/db";
 import { parseQuoteInput } from "@/server/quote-service";
+import { apiRequest } from "../helpers/auth";
 import type { QuoteRequest, QuoteValidationError } from "@/types";
 
 const VALID = {
@@ -15,14 +15,9 @@ const VALID = {
   note: "Kirim minggu depan",
 };
 
-function post(body: unknown) {
-  return POST(
-    new NextRequest("http://localhost/api/quote-requests", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: typeof body === "string" ? body : JSON.stringify(body),
-    })
-  );
+// Sejak v1.1 permintaan dikirim oleh pengguna UMKM yang sudah login (akun demo Sari).
+async function post(body: unknown) {
+  return POST(await apiRequest("/api/quote-requests", { method: "POST", body, as: "sari" }));
 }
 
 async function postInvalid(body: unknown) {
@@ -93,11 +88,11 @@ describe("US4 — mengirim permintaan penawaran (RFQ)", () => {
   it("AC6: daftar permintaan terbaru di atas dan bisa difilter per supplier", async () => {
     await post({ ...VALID, supplierId: "s01", productId: "p01", quantity: 30, businessName: "Kedai Kopi Senja" });
 
-    const all = await (await GET(new NextRequest("http://localhost/api/quote-requests"))).json();
+    const all = await (await GET(await apiRequest("/api/quote-requests", { as: "sari" }))).json();
     expect(all.total).toBe(2);
     expect(all.quotes[0].businessName).toBe("Kedai Kopi Senja");
 
-    const filtered = await (await GET(new NextRequest("http://localhost/api/quote-requests?supplierId=s10"))).json();
+    const filtered = await (await GET(await apiRequest("/api/quote-requests?supplierId=s10", { as: "sari" }))).json();
     expect(filtered.quotes.map((q: QuoteRequest) => q.supplierId)).toEqual(["s10"]);
   });
 });

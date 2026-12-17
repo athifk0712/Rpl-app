@@ -3,13 +3,14 @@ import { notFound } from "next/navigation";
 import Link from "next/link";
 import {
   MapPin, Star, ShieldCheck, Phone, Mail, MessageCircle,
-  Clock, Package, Truck, ChevronLeft, GitCompare, AlertTriangle, CheckCircle2, FileText
+  Clock, Package, Truck, ChevronLeft, GitCompare, AlertTriangle, CheckCircle2, FileText, LogIn
 } from "lucide-react";
 import CostEstimator from "@/components/supplier/CostEstimator";
 import QuoteRequestForm from "@/components/supplier/QuoteRequestForm";
 import { finalPrice } from "@/lib/pricing";
 import { connection } from "next/server";
 import { getSupplierById } from "@/server/supplier-service";
+import { getCurrentUser } from "@/server/session";
 import { formatRupiah, getStockBadgeClass, getStockLabel } from "@/lib/utils";
 
 export async function generateMetadata({ params }: { params: Promise<{ id: string }> }): Promise<Metadata> {
@@ -22,7 +23,7 @@ export async function generateMetadata({ params }: { params: Promise<{ id: strin
 export default async function SupplierDetailPage({ params }: { params: Promise<{ id: string }> }) {
   await connection();
   const { id } = await params;
-  const supplier = await getSupplierById(id);
+  const [supplier, user] = await Promise.all([getSupplierById(id), getCurrentUser()]);
   if (!supplier) notFound();
 
   return (
@@ -171,7 +172,40 @@ export default async function SupplierDetailPage({ params }: { params: Promise<{
             <p className="mt-1 mb-5 text-sm text-gray-600">
               Kirim kebutuhan Anda ke {supplier.name}. Permintaan disimpan dan dapat dipantau di halaman Permintaan.
             </p>
-            <QuoteRequestForm supplierId={supplier.id} offers={supplier.products} />
+            {!user ? (
+              <div className="rounded-xl border border-dashed border-gray-300 bg-gray-50 p-5 text-center">
+                <p className="text-sm text-gray-700">Masuk sebagai pengguna UMKM untuk mengirim permintaan penawaran.</p>
+                <div className="mt-4 flex flex-wrap justify-center gap-3">
+                  <Link
+                    href={`/masuk?next=${encodeURIComponent(`/suppliers/${supplier.id}#penawaran`)}`}
+                    className="inline-flex h-11 items-center gap-2 rounded-lg bg-primary px-5 text-sm font-semibold text-on-primary hover:bg-primary-hover"
+                  >
+                    <LogIn className="h-4 w-4" aria-hidden="true" /> Masuk
+                  </Link>
+                  <Link
+                    href={`/daftar?next=${encodeURIComponent(`/suppliers/${supplier.id}#penawaran`)}`}
+                    className="inline-flex h-11 items-center rounded-lg border border-line-strong px-5 text-sm font-semibold text-ink hover:bg-surface-muted"
+                  >
+                    Daftar akun
+                  </Link>
+                </div>
+              </div>
+            ) : user.role === "ADMIN" ? (
+              <p className="rounded-xl bg-gray-50 px-4 py-3 text-sm text-gray-700">
+                Anda masuk sebagai admin. Permintaan penawaran dikirim oleh akun pengguna UMKM; admin membalasnya di halaman{" "}
+                <Link href={`/permintaan?supplier=${supplier.id}`} className="font-semibold text-accent hover:underline">Permintaan</Link>.
+              </p>
+            ) : (
+              <QuoteRequestForm
+                supplierId={supplier.id}
+                offers={supplier.products}
+                defaults={{
+                  businessName: user.businessName ?? "",
+                  contactName: user.name,
+                  phone: user.phone ? user.phone.replace(/^62/, "0") : "",
+                }}
+              />
+            )}
           </section>
         </div>
 

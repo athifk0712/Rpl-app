@@ -12,6 +12,8 @@ import { MAX_QUANTITY } from "@/lib/limits";
 interface Props {
   supplierId: string;
   offers: SupplierProduct[];
+  // Diisi dari profil akun yang sedang login; tetap bisa diubah per permintaan.
+  defaults?: { businessName: string; contactName: string; phone: string };
 }
 
 const EMPTY_FORM = { productId: "", businessName: "", contactName: "", phone: "", quantity: "", note: "" };
@@ -22,8 +24,9 @@ const inputClass =
   "w-full rounded-xl border px-3 py-2.5 text-sm text-gray-900 focus:outline-none focus:ring-2 focus:ring-blue-500";
 
 // Validasi utama ada di server; form hanya menampilkan pesan error per field dari respons API.
-export default function QuoteRequestForm({ supplierId, offers }: Props) {
-  const [form, setForm] = useState(EMPTY_FORM);
+export default function QuoteRequestForm({ supplierId, offers, defaults }: Props) {
+  const initial = { ...EMPTY_FORM, ...defaults };
+  const [form, setForm] = useState(initial);
   const [errors, setErrors] = useState<QuoteFieldErrors>({});
   const [formError, setFormError] = useState("");
   const [submitting, setSubmitting] = useState(false);
@@ -46,7 +49,7 @@ export default function QuoteRequestForm({ supplierId, offers }: Props) {
     setSubmitting(false);
     if (result.ok) {
       setCreated(result.quote);
-      setForm(EMPTY_FORM);
+      setForm(initial);
       setErrors({});
     } else {
       setErrors(result.fields);
@@ -80,7 +83,7 @@ export default function QuoteRequestForm({ supplierId, offers }: Props) {
         </dl>
         <div className="mt-4 flex flex-wrap gap-4 text-sm">
           <Link href="/permintaan" className="font-semibold text-blue-700 hover:underline">
-            Lihat semua permintaan
+            Lihat permintaan saya
           </Link>
           <button type="button" onClick={() => setCreated(null)} className="font-medium text-gray-700 hover:underline">
             Buat permintaan lain

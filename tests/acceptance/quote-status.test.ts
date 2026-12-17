@@ -1,31 +1,34 @@
 import { describe, expect, it } from "vitest";
-import { NextRequest } from "next/server";
 import { GET as listQuotes, POST as createQuote } from "@/app/api/quote-requests/route";
 import { GET as getQuote, PATCH } from "@/app/api/quote-requests/[id]/route";
 import { isFinalStatus, TRANSITIONS, validateStatusChange } from "@/lib/quote-status";
 import type { QuoteRequest } from "@/types";
+import { apiRequest } from "../helpers/auth";
 
 const BASE = "http://localhost/api/quote-requests";
 
 async function newQuote(): Promise<QuoteRequest> {
   const res = await createQuote(
-    new NextRequest(BASE, {
+    await apiRequest(BASE, {
       method: "POST",
-      body: JSON.stringify({
+      as: "sari",
+      body: {
         supplierId: "s10",
         productId: "p01",
         businessName: "Toko Kue Mawar",
         contactName: "Mawar",
         phone: "081298765432",
         quantity: 200,
-      }),
+      },
     })
   );
   return res.json();
 }
 
-function patch(id: number | string, body: unknown) {
-  return PATCH(new NextRequest(`${BASE}/${id}`, { method: "PATCH", body: JSON.stringify(body) }), {
+// Sejak v1.1: membalas (DIBALAS) dilakukan admin, aksi lain oleh pengguna pemilik permintaan (Sari).
+async function patch(id: number | string, body: unknown) {
+  const as = (body as { status?: string }).status === "DIBALAS" ? "admin" : "sari";
+  return PATCH(await apiRequest(`${BASE}/${id}`, { method: "PATCH", body, as }), {
     params: Promise.resolve({ id: String(id) }),
   });
 }
@@ -87,7 +90,7 @@ describe("US5 — memantau & memperbarui status permintaan penawaran", () => {
     expect(res.status).toBe(409);
     expect((await res.json()).error).toContain("status akhir");
 
-    const current = await getQuote(new NextRequest(`${BASE}/${quote.id}`), { params: Promise.resolve({ id: String(quote.id) }) });
+    const current = await getQuote(await apiRequest(`${BASE}/${quote.id}`, { as: "sari" }), { params: Promise.resolve({ id: String(quote.id) }) });
     expect(((await current.json()) as QuoteRequest).status).toBe("DIBATALKAN");
   });
 
@@ -99,7 +102,7 @@ describe("US5 — memantau & memperbarui status permintaan penawaran", () => {
     expect((await patch(quote.id, { status: "DIBALAS" })).status).toBe(400);
     expect((await patch(quote.id, { status: "SELESAI" })).status).toBe(400);
 
-    const notJson = await PATCH(new NextRequest(`${BASE}/${quote.id}`, { method: "PATCH", body: "bukan json" }), {
+    const notJson = await PATCH(await apiRequest(`${BASE}/${quote.id}`, { method: "PATCH", body: "bukan json", as: "sari" }), {
       params: Promise.resolve({ id: String(quote.id) }),
     });
     expect(notJson.status).toBe(400);
@@ -109,12 +112,12 @@ describe("US5 — memantau & memperbarui status permintaan penawaran", () => {
     const quote = await newQuote();
     await patch(quote.id, { status: "DIBALAS", offeredPrice: 9900 });
 
-    const res = await listQuotes(new NextRequest(`${BASE}?status=DIBALAS`));
+    const res = await listQuotes(await apiRequest(`${BASE}?status=DIBALAS`, { as: "sari" }));
     const body = (await res.json()) as { quotes: QuoteRequest[] };
     expect(body.quotes.length).toBeGreaterThan(0);
     expect(body.quotes.every((q) => q.status === "DIBALAS")).toBe(true);
     expect(body.quotes.map((q) => q.id)).toContain(quote.id);
 
-    expect((await listQuotes(new NextRequest(`${BASE}?status=SELESAI`))).status).toBe(400);
+    expect((await listQuotes(await apiRequest(`${BASE}?status=SELESAI`, { as: "sari" }))).status).toBe(400);
   });
 });

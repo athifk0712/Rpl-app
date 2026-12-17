@@ -6,6 +6,7 @@ import { GET as listQuotes } from "@/app/api/quote-requests/route";
 import { GET as getQuote } from "@/app/api/quote-requests/[id]/route";
 import { CATEGORIES, PROVINCES } from "@/lib/constants";
 import type { ApiError, SupplierListResponse } from "@/types";
+import { apiRequest } from "../helpers/auth";
 import { PRODUCTS, SUPPLIERS } from "../../prisma/seed-data";
 
 const request = (path: string) => new NextRequest(new URL(path, "http://localhost"));
@@ -117,18 +118,18 @@ describe("GET /api/suppliers/:id", () => {
 
 describe("GET /api/quote-requests", () => {
   it.each(["BARU", "DIBALAS", "DITERIMA", "DITOLAK", "DIBATALKAN"])("status=%s → 200, semua hasil berstatus sama", async (status) => {
-    const res = await listQuotes(request(`/api/quote-requests?status=${status}`));
+    const res = await listQuotes(await apiRequest(`/api/quote-requests?status=${status}`, { as: "admin" }));
     expect(res.status).toBe(200);
     const body = (await res.json()) as { quotes: { status: string }[] };
     expect(body.quotes.every((q) => q.status === status)).toBe(true);
   });
 
   it.each(["baru", "SELESAI", "1"])("status=%s → 400", async (status) => {
-    expect((await listQuotes(request(`/api/quote-requests?status=${status}`))).status).toBe(400);
+    expect((await listQuotes(await apiRequest(`/api/quote-requests?status=${status}`, { as: "admin" }))).status).toBe(400);
   });
 
   it.each(["0", "-1", "abc", "1.5", "999999"])("GET /api/quote-requests/%s → 404", async (id) => {
-    const res = await getQuote(request(`/api/quote-requests/${id}`), { params: Promise.resolve({ id }) });
+    const res = await getQuote(await apiRequest(`/api/quote-requests/${id}`, { as: "admin" }), { params: Promise.resolve({ id }) });
     expect(res.status).toBe(404);
   });
 });

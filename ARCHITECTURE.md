@@ -164,10 +164,15 @@ Data contoh (seed): 8 kategori, 22 produk, 10 supplier.
 | ------ | -------- | ---------- | ------- |
 | GET | `/api/suppliers?query=&category=&province=&maxPrice=&sort=` | Cari & filter supplier | 200 `{ total, suppliers }`, 400 parameter tidak valid |
 | GET | `/api/suppliers/:id` | Detail supplier + produk | 200 `Supplier`, 404 |
-| POST | `/api/quote-requests` | Buat permintaan penawaran | 201 `QuoteRequest`, 400 `{ error, fields }`, 404 supplier tidak ada |
-| GET | `/api/quote-requests?supplierId=&status=` | Daftar permintaan, terbaru di atas | 200 `{ total, quotes }`, 400 status tidak dikenal |
-| GET | `/api/quote-requests/:id` | Detail permintaan | 200 `QuoteRequest`, 404 |
-| PATCH | `/api/quote-requests/:id` | Ubah status `{ status, offeredPrice?, replyNote? }` | 200, 400 data tidak valid, 404, 409 perpindahan status terlarang |
+| POST | `/api/quote-requests` | Buat permintaan penawaran (**pengguna**) | 201 `QuoteRequest`, 400 `{ error, fields }`, 401, 403 admin, 404 supplier tidak ada |
+| GET | `/api/quote-requests?supplierId=&status=` | Daftar permintaan, terbaru di atas (admin: semua, pengguna: miliknya) | 200 `{ total, quotes }`, 400 status tidak dikenal, 401 |
+| GET | `/api/quote-requests/:id` | Detail permintaan | 200 `QuoteRequest`, 401, 404 (termasuk milik pengguna lain) |
+| PATCH | `/api/quote-requests/:id` | Ubah status `{ status, offeredPrice?, replyNote? }` | 200, 400 data tidak valid, 401, 403 peran tidak berhak, 404, 409 perpindahan status terlarang |
+| POST | `/api/auth/login` | Masuk `{ email, password }` | 200 `{ user }` + cookie sesi, 400, 401 email/password salah |
+| POST | `/api/auth/register` | Daftar pengguna UMKM `{ name, email, password, businessName, phone }` | 201 `{ user }` + cookie sesi, 400 `{ error, fields }`, 409 email terpakai |
+| POST | `/api/auth/logout` | Keluar (hapus sesi di database & cookie) | 200 |
+| GET | `/api/auth/me` | Akun yang sedang login | 200 `{ user }`, 401 |
+| GET | `/api/admin/users` | Daftar akun + jumlah permintaan (**admin**) | 200 `{ total, users }`, 401, 403 |
 
 `sort`: `rating` (default) | `review` | `price_asc` | `price_desc` (berdasarkan minimum order supplier).
 
@@ -353,7 +358,42 @@ app/ (page & api) ──▶ components/ ──▶ lib/ ──▶ types/
 
 `lib/` dan `types/` tidak mengimpor `server/` maupun React; `components/` tidak mengimpor `server/`.
 
-## 10. Kebutuhan UI
+## 10. Autentikasi & Hak Akses (v1.1)
+
+**Peran**
+
+| Aksi | Tamu | Pengguna UMKM | Admin |
+| ---- | :--: | :-----------: | :---: |
+| Cari, bandingkan, estimasi biaya | ✓ | ✓ | ✓ |
+| Kirim permintaan penawaran | — | ✓ | — |
+| Lihat permintaan | — | miliknya saja | semua |
+| Balas permintaan (`DIBALAS`, dengan harga) | — | — | ✓ (mewakili supplier) |
+| Terima / tolak / batalkan | — | ✓ (miliknya) | — |
+| Panel `/admin` & daftar akun | — | — | ✓ |
+
+Aturan peran ada di `src/lib/auth-rules.ts` (`STATUS_ACTOR`, `canChangeQuoteStatus`) dan dicek di server
+(`src/server/quote-service.ts`); tombol di UI hanya menyembunyikan aksi yang memang akan ditolak server.
+
+**Cara kerja login**
+
+1. `POST /api/auth/login` mencari akun berdasarkan email (huruf kecil), lalu membandingkan password dengan hash
+   **scrypt** + salt acak (`src/server/password.ts`, perbandingan waktu-konstan). Email tidak terdaftar tetap menjalankan
+   verifikasi dengan hash tiruan, dan pesan gagalnya sama ("Email atau password salah"), supaya email terdaftar tidak bisa ditebak.
+2. Berhasil → token acak 32 byte dikirim sebagai cookie `sh_session` (**HttpOnly**, **SameSite=Lax**, **Secure** di production,
+   berlaku 7 hari). Di tabel `Session` hanya disimpan **hash SHA-256** token tersebut.
+3. Setiap request, server mencari hash token di tabel `Session` (`src/server/session.ts`). Sesi yang tidak ada atau kedaluwarsa
+   = tamu. Logout menghapus baris sesi, jadi cookie lama langsung tidak berlaku.
+4. Halaman yang wajib login (`/permintaan`, `/admin`) memanggil `requireUser()`; tamu diarahkan ke `/masuk?next=…`.
+   Nilai `next` hanya boleh path di situs ini (`safeNextPath`) untuk mencegah *open redirect*.
+
+Kode status: **401** belum login, **403** sudah login tetapi perannya tidak berhak, **404** permintaan tidak ada *atau* milik pengguna
+lain (keberadaannya tidak dibocorkan).
+
+Tabel `User` dan `Session` memakai Row Level Security di Supabase, sehingga tidak bisa dibaca lewat Data API publik;
+aplikasi terhubung sebagai pemilik tabel sehingga tidak terpengaruh. Permintaan lama (sebelum v1.1) punya `userId = null`:
+tetap terlihat oleh admin, tetapi tidak dimiliki pengguna mana pun.
+
+## 10a. Kebutuhan UI
 
 * Bahasa Indonesia, format Rupiah `Intl.NumberFormat("id-ID")`, tanggal zona Asia/Jakarta.
 * Responsif (mobile–desktop), menu mobile di `Header`.
@@ -363,14 +403,15 @@ app/ (page & api) ──▶ components/ ──▶ lib/ ──▶ types/
 
 ## 11. Batasan MVP v1
 
-* Belum ada login (UMKM/supplier/admin); halaman `/permintaan` menampilkan semua permintaan.
-* Belum ada login, jadi aksi supplier (balas) dan UMKM (terima/tolak/batal) ada di halaman yang sama.
+* ~~Belum ada login~~ → **selesai di v1.1**: login admin & pengguna UMKM (§ 10).
+* Supplier belum punya akun sendiri; balasan harga dilakukan admin atas nama supplier.
 * Data supplier dan produk hanya bisa diubah lewat seed / Prisma Studio.
 * Data supplier dan produk masih berasal dari seed; belum ada panel admin.
 
 ## 12. Rencana Pengembangan
 
-* Autentikasi UMKM dan supplier; supplier mengelola produk, stok, dan membalas RFQ (status `DIBALAS`, `DITUTUP`).
+* Akun supplier: supplier mengelola produk, stok, dan membalas RFQ sendiri (sekarang diwakili admin).
+* Lupa password / verifikasi email, dan pembatasan percobaan login.
 * CRUD supplier/produk untuk admin.
 * Ulasan dan rating dari UMKM.
 

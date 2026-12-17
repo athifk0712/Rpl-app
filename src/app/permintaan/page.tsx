@@ -4,7 +4,8 @@ import { connection } from "next/server";
 import { FileText } from "lucide-react";
 import QuoteStatusActions from "@/components/quote/QuoteStatusActions";
 import { isQuoteStatus, QUOTE_STATUSES, STATUS_LABEL } from "@/lib/quote-status";
-import { listQuoteRequests } from "@/server/quote-service";
+import { listQuoteRequests, visibleTo } from "@/server/quote-service";
+import { requireUser } from "@/server/session";
 import { searchSuppliers } from "@/server/supplier-service";
 import { formatRupiah } from "@/lib/utils";
 import type { QuoteStatus } from "@/types";
@@ -26,17 +27,28 @@ export default async function QuoteRequestsPage({ searchParams }: PageProps<"/pe
   const { supplier, status: statusParam } = await searchParams;
   const supplierId = typeof supplier === "string" && supplier ? supplier : undefined;
   const status = isQuoteStatus(statusParam) ? statusParam : undefined;
-  const [quotes, suppliers] = await Promise.all([listQuoteRequests({ supplierId, status }), searchSuppliers()]);
+  const query = new URLSearchParams({ ...(supplierId && { supplier: supplierId }), ...(status && { status }) }).toString();
+  // Tamu diarahkan ke halaman Masuk lalu kembali ke sini dengan filter yang sama.
+  const user = await requireUser(`/permintaan${query ? `?${query}` : ""}`);
+  const isAdmin = user.role === "ADMIN";
+  const [quotes, suppliers] = await Promise.all([
+    listQuoteRequests({ supplierId, status, ...visibleTo(user) }),
+    searchSuppliers(),
+  ]);
   const activeSupplier = suppliers.find((s) => s.id === supplierId);
 
   return (
     <>
       <section className="border-b border-line bg-surface">
         <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8 lg:py-10">
-          <p className="text-sm font-semibold text-accent">Pengadaan</p>
-          <h1 className="mt-2 text-balance text-3xl font-bold tracking-tight text-ink sm:text-4xl">Permintaan penawaran</h1>
+          <p className="text-sm font-semibold text-accent">{isAdmin ? "Admin · Semua pengguna" : `Pengadaan · ${user.businessName ?? user.name}`}</p>
+          <h1 className="mt-2 text-balance text-3xl font-bold tracking-tight text-ink sm:text-4xl">
+            {isAdmin ? "Kelola permintaan penawaran" : "Permintaan penawaran saya"}
+          </h1>
           <p className="mt-2 text-base text-ink-muted">
-            Riwayat permintaan penawaran harga yang dikirim ke supplier, terbaru di atas.
+            {isAdmin
+              ? "Semua permintaan dari pengguna UMKM. Balas permintaan berstatus Baru dengan harga penawaran supplier."
+              : "Permintaan yang Anda kirim ke supplier, terbaru di atas. Terima atau tolak setelah supplier membalas."}
           </p>
 
           <form className="mt-6 flex max-w-2xl flex-wrap items-end gap-3">
@@ -91,7 +103,9 @@ export default async function QuoteRequestsPage({ searchParams }: PageProps<"/pe
               {supplierId || status ? "Tidak ada permintaan yang cocok dengan filter" : "Belum ada permintaan penawaran"}
             </h2>
             <p className="mt-1 max-w-sm text-sm text-ink-muted">
-              Buka halaman detail supplier lalu isi formulir “Minta Penawaran Harga”.
+              {isAdmin
+                ? "Permintaan dari pengguna UMKM akan muncul di sini."
+                : "Buka halaman detail supplier lalu isi formulir “Minta Penawaran Harga”."}
             </p>
             <Link
               href="/suppliers"
@@ -149,7 +163,7 @@ export default async function QuoteRequestsPage({ searchParams }: PageProps<"/pe
                         {STATUS_LABEL[q.status]}
                       </span>
                       {q.replyNote && <p className="mt-2 max-w-[14rem] text-xs text-ink-subtle">Balasan: “{q.replyNote}”</p>}
-                      <QuoteStatusActions quote={q} />
+                      <QuoteStatusActions quote={q} role={user.role} />
                     </td>
                   </tr>
                 ))}
