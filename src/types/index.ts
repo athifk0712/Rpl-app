@@ -99,6 +99,8 @@ export interface QuoteRequest {
   offeredPrice: number | null;
   offeredTotal: number | null;
   replyNote: string | null;
+  // Pengguna pembuat permintaan; null untuk data lama sebelum ada login.
+  userId: number | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -111,4 +113,39 @@ export interface QuoteStatusUpdate {
 
 export interface QuoteValidationError extends ApiError {
   fields: QuoteFieldErrors;
+}
+
+// ── Autentikasi (v1.1) ──────────────────────────────────────────────
+
+export type UserRole = "ADMIN" | "PENGGUNA";
+
+// Data akun yang aman dikirim ke browser (tanpa hash password).
+export interface SessionUser {
+  id: number;
+  email: string;
+  name: string;
+  role: UserRole;
+  businessName: string | null;
+  phone: string | null;
+}
+
+export interface RegisterInput {
+  name: string;
+  email: string;
+  password: string;
+  businessName: string;
+  phone: string;
+}
+
+export type RegisterField = keyof RegisterInput;
+
+export type RegisterFieldErrors = Partial<Record<RegisterField, string>>;
+
+export interface AuthError extends ApiError {
+  fields?: RegisterFieldErrors;
+}
+
+export interface AdminUserRow extends SessionUser {
+  createdAt: string;
+  quoteCount: number;
 }

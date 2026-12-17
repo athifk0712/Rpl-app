@@ -1,5 +1,9 @@
 import type {
   ApiError,
+  AuthError,
+  RegisterFieldErrors,
+  RegisterInput,
+  SessionUser,
   QuoteFieldErrors,
   QuoteRequest,
   QuoteRequestInput,
@@ -45,7 +49,7 @@ export type SubmitQuoteResult =
 const NETWORK_ERROR = "Tidak dapat terhubung ke server. Periksa koneksi lalu coba lagi.";
 
 // Kirim JSON ke API. Gagal jaringan (fetch melempar) dibedakan dari server yang membalas error/bukan JSON.
-async function sendJson(url: string, method: "POST" | "PATCH", payload: unknown) {
+async function sendJson(url: string, method: "POST" | "PATCH", payload?: unknown) {
   let res: Response;
   try {
     res = await fetch(url, { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
@@ -73,4 +77,27 @@ export async function changeQuoteStatus(
   const { res, body } = result;
   if (res.ok && body) return { ok: true, quote: body as QuoteRequest };
   return { ok: false, error: (body as ApiError | null)?.error ?? serverErrorMessage(res.status) };
+}
+
+export type AuthResult = { ok: true; user: SessionUser } | { ok: false; error: string; fields: RegisterFieldErrors };
+
+async function sendAuth(url: string, payload: unknown): Promise<AuthResult> {
+  const result = await sendJson(url, "POST", payload);
+  if (result.network) return { ok: false, error: NETWORK_ERROR, fields: {} };
+  const { res, body } = result;
+  if (res.ok && body) return { ok: true, user: (body as { user: SessionUser }).user };
+  const err = (body ?? {}) as Partial<AuthError>;
+  return { ok: false, error: err.error ?? serverErrorMessage(res.status), fields: err.fields ?? {} };
+}
+
+export function login(email: string, password: string) {
+  return sendAuth("/api/auth/login", { email, password });
+}
+
+export function register(input: RegisterInput) {
+  return sendAuth("/api/auth/register", input);
+}
+
+export async function logout(): Promise<void> {
+  await sendJson("/api/auth/logout", "POST");
 }

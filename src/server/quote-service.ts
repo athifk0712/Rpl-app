@@ -1,8 +1,9 @@
 import type { Prisma } from "@/generated/prisma/client";
 import { MAX_QUANTITY } from "@/lib/limits";
 import { finalPrice } from "@/lib/pricing";
+import { canChangeQuoteStatus, statusForbiddenMessage } from "@/lib/auth-rules";
 import { isQuoteStatus, validateStatusChange } from "@/lib/quote-status";
-import type { QuoteFieldErrors, QuoteRequest, QuoteRequestInput, QuoteStatus } from "@/types";
+import type { QuoteFieldErrors, QuoteRequest, QuoteRequestInput, QuoteStatus, SessionUser } from "@/types";
 import { prisma } from "./db";
 
 const PHONE_PATTERN = /^(\+62|62|0)8\d{7,12}$/;
@@ -66,7 +67,8 @@ type CreateResult =
   | { ok: false; status: 400 | 404; error: string; fields: QuoteFieldErrors };
 
 // Validasi aturan bisnis yang butuh database: produk dijual supplier, stok, dan minimum order.
-export async function createQuoteRequest(body: unknown): Promise<CreateResult> {
+// userId: pengguna yang sedang login, disimpan sebagai pemilik permintaan.
+export async function createQuoteRequest(body: unknown, userId: number | null = null): Promise<CreateResult> {
   const { input, errors } = parseQuoteInput(body);
   const invalid = (fields: QuoteFieldErrors): CreateResult => ({
     ok: false,
@@ -102,6 +104,7 @@ export async function createQuoteRequest(body: unknown): Promise<CreateResult> {
       quantity: input.quantity,
       unitPrice: finalPrice({ pricePerUnit: offer.pricePerUnit, discount: offer.discount ?? undefined }),
       note: input.note ?? null,
+      userId,
     },
     include: QUOTE_INCLUDE,
   });
@@ -126,29 +129,49 @@ function toQuote({ supplier, product, createdAt, updatedAt, status, ...row }: Qu
 export interface QuoteFilter {
   supplierId?: string;
   status?: QuoteStatus;
+  // Hanya permintaan milik pengguna ini (dipakai untuk peran PENGGUNA).
+  userId?: number;
 }
 
-export async function listQuoteRequests({ supplierId, status }: QuoteFilter = {}): Promise<QuoteRequest[]> {
+export async function listQuoteRequests({ supplierId, status, userId }: QuoteFilter = {}): Promise<QuoteRequest[]> {
   const rows = await prisma.quoteRequest.findMany({
-    where: { ...(supplierId && { supplierId }), ...(status && { status }) },
+    where: { ...(supplierId && { supplierId }), ...(status && { status }), ...(userId !== undefined && { userId }) },
     orderBy: [{ createdAt: "desc" }, { id: "desc" }],
     include: QUOTE_INCLUDE,
   });
   return rows.map(toQuote);
 }
 
-export async function getQuoteRequest(id: number): Promise<QuoteRequest | null> {
-  if (!Number.isInteger(id) || id <= 0) return null;
-  const row = await prisma.quoteRequest.findUnique({ where: { id }, include: QUOTE_INCLUDE });
-  return row ? toQuote(row) : null;
+// Filter daftar sesuai peran: admin melihat semua, pengguna hanya miliknya sendiri.
+export function visibleTo(viewer: SessionUser): Pick<QuoteFilter, "userId"> {
+  return viewer.role === "ADMIN" ? {} : { userId: viewer.id };
 }
 
-type UpdateResult = { ok: true; quote: QuoteRequest } | { ok: false; status: 400 | 404 | 409; error: string; field?: string };
+export function canView(viewer: SessionUser, quote: Pick<QuoteRequest, "userId">): boolean {
+  return viewer.role === "ADMIN" || quote.userId === viewer.id;
+}
 
-// Ubah status RFQ sesuai alur di src/lib/quote-status.ts. Perubahan yang tidak sesuai alur → 409.
-export async function updateQuoteStatus(id: number, body: unknown): Promise<UpdateResult> {
-  const current = await getQuoteRequest(id);
+// viewer diisi → permintaan milik pengguna lain dianggap tidak ada (404), supaya keberadaannya tidak bocor.
+export async function getQuoteRequest(id: number, viewer?: SessionUser): Promise<QuoteRequest | null> {
+  if (!Number.isInteger(id) || id <= 0) return null;
+  const row = await prisma.quoteRequest.findUnique({ where: { id }, include: QUOTE_INCLUDE });
+  if (!row) return null;
+  const quote = toQuote(row);
+  return viewer && !canView(viewer, quote) ? null : quote;
+}
+
+type UpdateResult = { ok: true; quote: QuoteRequest } | { ok: false; status: 400 | 403 | 404 | 409; error: string; field?: string };
+
+// Ubah status RFQ sesuai alur di src/lib/quote-status.ts. Urutan pengecekan:
+//   tidak ada / bukan milik pengguna → 404, peran tidak berhak → 403, data tidak valid → 400, melanggar alur → 409.
+export async function updateQuoteStatus(id: number, body: unknown, actor: SessionUser): Promise<UpdateResult> {
+  const current = await getQuoteRequest(id, actor);
   if (!current) return { ok: false, status: 404, error: "Permintaan penawaran tidak ditemukan." };
+
+  const next = (body && typeof body === "object" ? (body as Record<string, unknown>).status : undefined);
+  if (isQuoteStatus(next) && !canChangeQuoteStatus(actor.role, next)) {
+    return { ok: false, status: 403, error: statusForbiddenMessage(next), field: "status" };
+  }
 
   const change = validateStatusChange(current.status, body);
   if (!change.ok) return { ok: false, status: change.conflict ? 409 : 400, error: change.error, field: change.field };
@@ -163,4 +186,12 @@ export async function updateQuoteStatus(id: number, body: unknown): Promise<Upda
   });
   if (count === 0) return { ok: false, status: 409, error: "Status permintaan baru saja berubah. Muat ulang halaman." };
   return { ok: true, quote: (await getQuoteRequest(id))! };
+}
+
+// Ringkasan jumlah permintaan per status untuk panel admin.
+export async function countQuotesByStatus(): Promise<Record<QuoteStatus, number>> {
+  const groups = await prisma.quoteRequest.groupBy({ by: ["status"], _count: { _all: true } });
+  const counts: Record<QuoteStatus, number> = { BARU: 0, DIBALAS: 0, DITERIMA: 0, DITOLAK: 0, DIBATALKAN: 0 };
+  for (const g of groups) if (isQuoteStatus(g.status)) counts[g.status] = g._count._all;
+  return counts;
 }

@@ -4,6 +4,7 @@ import "./globals.css";
 import Header from "@/components/layout/Header";
 import Footer from "@/components/layout/Footer";
 import { ROOT_METADATA } from "@/lib/metadata";
+import { getCurrentUser } from "@/server/session";
 
 const jakarta = Plus_Jakarta_Sans({
   subsets: ["latin"],
@@ -13,7 +14,11 @@ const jakarta = Plus_Jakarta_Sans({
 
 export const metadata: Metadata = ROOT_METADATA;
 
-export default function RootLayout({ children }: { children: React.ReactNode }) {
+export default async function RootLayout({ children }: { children: React.ReactNode }) {
+  // Baca sesi dari cookie supaya header menampilkan tombol Masuk atau nama akun yang sedang login.
+  // Jika database sedang bermasalah, halaman publik tetap tampil sebagai tamu.
+  const user = await getCurrentUser().catch(() => null);
+
   return (
     <html lang="id" className={jakarta.variable}>
       <body className="min-h-screen flex flex-col bg-canvas text-ink">
@@ -23,7 +28,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         >
           Langsung ke konten
         </a>
-        <Header />
+        <Header user={user} />
         <main id="konten" className="flex-1">{children}</main>
         <Footer />
       </body>

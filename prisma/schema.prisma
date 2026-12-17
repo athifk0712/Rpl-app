@@ -96,8 +96,39 @@ model QuoteRequest {
   replyNote    String?
   createdAt    DateTime @default(now())
   updatedAt    DateTime @default(now()) @updatedAt
+  // Pengguna (UMKM) yang membuat permintaan. Null untuk data lama sebelum ada login (v1.0).
+  userId       Int?
   supplier     Supplier @relation(fields: [supplierId], references: [id], onDelete: Cascade)
   product      Product  @relation(fields: [productId], references: [id])
+  user         User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
 
   @@index([supplierId, createdAt])
+  @@index([userId, createdAt])
+}
+
+// Akun yang bisa masuk ke aplikasi. role: ADMIN | PENGGUNA (aturan hak akses: src/lib/auth-rules.ts).
+// Password tidak pernah disimpan apa adanya, hanya hash scrypt + salt (src/server/password.ts).
+model User {
+  id            Int            @id @default(autoincrement())
+  email         String         @unique
+  name          String
+  passwordHash  String
+  role          String         @default("PENGGUNA")
+  businessName  String?
+  phone         String?
+  createdAt     DateTime       @default(now())
+  sessions      Session[]
+  quoteRequests QuoteRequest[]
+}
+
+// Sesi login di database. Browser hanya menyimpan token acak di cookie httpOnly;
+// yang disimpan di sini adalah hash SHA-256 token itu, jadi kebocoran tabel tidak membocorkan sesi aktif.
+model Session {
+  id        String   @id
+  userId    Int
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
 }

@@ -34,6 +34,18 @@ Alur pengadaan UMKM: **cari → bandingkan → estimasi biaya → minta penawara
 | US3. Estimasi biaya pembelian + ongkir | `/suppliers/[id]` | `src/lib/cost-estimate.ts` | `tests/acceptance/cost-estimate.test.ts` |
 | US4. Permintaan penawaran (RFQ) | form di `/suppliers/[id]` | `POST /api/quote-requests` | `tests/acceptance/quote-request.test.ts` |
 | US5. Status RFQ (balas, terima, tolak, batal) | `/permintaan` | `GET/PATCH /api/quote-requests/:id` | `tests/acceptance/quote-status.test.ts` |
+| US6. Login admin & pengguna (v1.1) | `/masuk`, `/daftar`, `/admin` | `/api/auth/*`, `GET /api/admin/users` | `tests/acceptance/auth.test.ts` |
+
+### Akun demo (v1.1)
+
+| Peran | Email | Password | Bisa apa |
+| ----- | ----- | -------- | -------- |
+| Admin | `admin@supplierhub.id` | `Admin#2026` | Panel `/admin`, melihat **semua** permintaan, membalas permintaan dengan harga |
+| Pengguna UMKM | `sari@umkm.id` | `Sari#2026` | Mengirim RFQ, melihat RFQ **miliknya**, menerima/menolak/membatalkan |
+| Pengguna UMKM | `budi@umkm.id` | `Budi#2026` | Sama seperti Sari; dipakai untuk menunjukkan data antar-pengguna terpisah |
+
+Akun demo dibuat oleh `npm run db:seed-users` (aman dijalankan berulang, tidak menghapus data lain).
+Pengguna baru bisa mendaftar sendiri di `/daftar` (selalu sebagai Pengguna UMKM; admin hanya dari seed).
 
 Detail acceptance criteria dan status pengujian: [checklist_mvp.md](checklist_mvp.md).
 

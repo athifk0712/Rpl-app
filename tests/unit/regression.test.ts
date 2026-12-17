@@ -1,7 +1,6 @@
 // Test regresi untuk bug yang ditemukan setelah deploy (lihat GitHub Issues). Nomor issue ada di nama describe.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
-import { NextRequest } from "next/server";
 import nextConfig from "../../next.config";
 import robots from "@/app/robots";
 import sitemap from "@/app/sitemap";
@@ -20,6 +19,7 @@ import { MAX_QUANTITY, MAX_UNIT_PRICE } from "@/lib/limits";
 import { validateStatusChange } from "@/lib/quote-status";
 import { normalizePhone, parseQuoteInput } from "@/server/quote-service";
 import type { QuoteRequest } from "@/types";
+import { apiRequest } from "../helpers/auth";
 
 const VALID = {
   supplierId: "s04",
@@ -30,18 +30,13 @@ const VALID = {
   quantity: 10,
 };
 
-const json = (body: unknown) => ({
-  method: "POST",
-  headers: { "Content-Type": "application/json" },
-  body: JSON.stringify(body),
-});
-
-function postQuote(body: unknown) {
-  return POST(new NextRequest("http://localhost/api/quote-requests", json(body)));
+async function postQuote(body: unknown) {
+  return POST(await apiRequest("/api/quote-requests", { method: "POST", body, as: "sari" }));
 }
 
-function patchQuote(id: number, body: unknown) {
-  return PATCH(new NextRequest(`http://localhost/api/quote-requests/${id}`, { ...json(body), method: "PATCH" }), {
+// Semua PATCH di file ini membalas penawaran (DIBALAS), jadi dilakukan oleh admin.
+async function patchQuote(id: number, body: unknown) {
+  return PATCH(await apiRequest(`/api/quote-requests/${id}`, { method: "PATCH", body, as: "admin" }), {
     params: Promise.resolve({ id: String(id) }),
   });
 }
@@ -202,9 +197,9 @@ describe("#8 — header X-Powered-By disembunyikan & security header dipasang", 
 });
 
 describe("#9 — robots.txt & sitemap.xml tersedia", () => {
-  it("robots mengizinkan halaman publik, menutup /api/ dan /permintaan", () => {
+  it("robots mengizinkan halaman publik, menutup /api/, /permintaan, dan halaman akun", () => {
     const r = robots();
-    expect(r.rules).toMatchObject({ userAgent: "*", allow: "/", disallow: ["/api/", "/permintaan"] });
+    expect(r.rules).toMatchObject({ userAgent: "*", allow: "/", disallow: ["/api/", "/permintaan", "/admin", "/masuk", "/daftar"] });
     expect(r.sitemap).toMatch(/\/sitemap\.xml$/);
   });
 

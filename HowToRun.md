@@ -81,6 +81,29 @@ npx tsc --noEmit            # cek tipe TypeScript
 
 ## 5. Skenario demo (± 2 menit, sesuai `demo.mp4`)
 
+### Akun demo (v1.1)
+
+| Peran | Email | Password | Bisa apa |
+| ----- | ----- | -------- | -------- |
+| Admin | `admin@supplierhub.id` | `Admin#2026` | Panel `/admin`, melihat **semua** permintaan, membalas permintaan dengan harga |
+| Pengguna UMKM | `sari@umkm.id` | `Sari#2026` | Mengirim RFQ, melihat RFQ **miliknya**, menerima/menolak/membatalkan |
+| Pengguna UMKM | `budi@umkm.id` | `Budi#2026` | Sama seperti Sari; dipakai untuk menunjukkan data antar-pengguna terpisah |
+
+Akun demo dibuat oleh `npm run db:seed-users` (aman dijalankan berulang, tidak menghapus data lain).
+Pengguna baru bisa mendaftar sendiri di `/daftar` (selalu sebagai Pengguna UMKM; admin hanya dari seed).
+
+### Skenario login (v1.1)
+
+1. Sebagai tamu buka `/permintaan` → diarahkan ke **Masuk**. Di detail supplier, form RFQ diganti tombol **Masuk / Daftar akun**.
+2. Masuk sebagai **Sari** → form RFQ di `/suppliers/s10` sudah terisi nama usaha, nama, dan WhatsApp → kirim RFQ.
+3. **Permintaan saya** hanya berisi permintaan Sari; tombol yang muncul hanya **Batalkan** (belum ada tombol Balas).
+4. **Keluar** → masuk sebagai **Admin** → menu **Admin** muncul; `/admin` menampilkan ringkasan & daftar akun.
+   Klik **Perlu dibalas** → **Balas penawaran** isi harga → status *Dibalas supplier*.
+5. **Keluar** → masuk lagi sebagai **Sari** → **Terima** penawaran. Masuk sebagai **Budi** → permintaan Sari tidak terlihat;
+   buka `/admin` → "Halaman khusus admin".
+
+### Skenario fitur MVP
+
 1. **Beranda** → ketik `tepung` → Cari.
 2. **US1 Cari:** di `/suppliers` buka **Filter** → Provinsi `Jawa Barat` → **Cari** (3 hasil menjadi 1).
    Ketik `xyz` → muncul *empty state*.
@@ -94,20 +117,24 @@ npx tsc --noEmit            # cek tipe TypeScript
    * Kirim form kosong → pesan error merah per field.
    * Jumlah 50 → ditolak server (minimum order).
    * Jumlah 200, nama, WhatsApp `081234567890` → sukses, muncul nomor `RFQ-xxxxx`.
-6. **US5 Status:** **Lihat semua permintaan** → status *Baru* → **Balas (supplier)** isi harga 9800 → status
-   *Dibalas supplier* + total penawaran → **Terima** → status akhir *Diterima* (tombol aksi hilang).
+6. **US5 Status:** **Lihat permintaan saya** → status *Baru* → (masuk sebagai admin) **Balas penawaran** isi harga 9800 → status
+   *Dibalas supplier* + total penawaran → (masuk sebagai pengguna) **Terima** → status akhir *Diterima* (tombol aksi hilang).
    Filter **Status = Diterima** → **Terapkan**.
 7. Buka `/suppliers/x99` → halaman 404.
 
-Contoh uji API dengan `curl` (server harus berjalan):
+Contoh uji API dengan `curl` (server harus berjalan). Sejak v1.1 API permintaan wajib login, jadi cookie sesi disimpan di file:
 
 ```bash
 curl "http://localhost:3000/api/suppliers?query=tepung&province=Jawa%20Barat"
-curl -X POST http://localhost:3000/api/quote-requests -H "Content-Type: application/json" \
+curl -c sari.txt -X POST http://localhost:3000/api/auth/login -H "Content-Type: application/json" \
+  -d '{"email":"sari@umkm.id","password":"Sari#2026"}'
+curl -b sari.txt -X POST http://localhost:3000/api/quote-requests -H "Content-Type: application/json" \
   -d '{"supplierId":"s10","productId":"p01","businessName":"Roti Bu Sari","contactName":"Sari","phone":"081234567890","quantity":200}'
-curl -X PATCH http://localhost:3000/api/quote-requests/1 -H "Content-Type: application/json" \
+curl -c admin.txt -X POST http://localhost:3000/api/auth/login -H "Content-Type: application/json" \
+  -d '{"email":"admin@supplierhub.id","password":"Admin#2026"}'
+curl -b admin.txt -X PATCH http://localhost:3000/api/quote-requests/1 -H "Content-Type: application/json" \
   -d '{"status":"DIBALAS","offeredPrice":9800,"replyNote":"Siap kirim"}'
-curl "http://localhost:3000/api/quote-requests?status=DIBALAS"
+curl -b sari.txt "http://localhost:3000/api/quote-requests?status=DIBALAS"
 ```
 
 ## 6. Perintah database
@@ -115,7 +142,8 @@ curl "http://localhost:3000/api/quote-requests?status=DIBALAS"
 | Perintah | Fungsi |
 | -------- | ------ |
 | `npm run db:setup` | Terapkan semua migrasi + isi data contoh (instalasi baru) |
-| `npm run db:seed` | **Reset** isi database ke data contoh (permintaan penawaran ikut terhapus) |
+| `npm run db:seed` | **Reset** isi database ke data contoh (permintaan penawaran & akun ikut terhapus, akun demo dibuat ulang) |
+| `npm run db:seed-users` | Buat/perbarui akun demo saja, tanpa menghapus data lain (aman untuk database yang sudah dipakai) |
 | `npm run db:migrate` | Buat migrasi baru setelah mengubah `prisma/schema.prisma` |
 | `npx prisma studio` | Lihat/ubah isi database di browser |
 

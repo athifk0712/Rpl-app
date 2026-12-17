@@ -3,8 +3,9 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { changeQuoteStatus } from "@/lib/api";
+import { canChangeQuoteStatus } from "@/lib/auth-rules";
 import { TRANSITIONS } from "@/lib/quote-status";
-import type { QuoteRequest, QuoteStatus } from "@/types";
+import type { QuoteRequest, QuoteStatus, UserRole } from "@/types";
 import { MAX_UNIT_PRICE } from "@/lib/limits";
 
 const buttonClass = "rounded-lg px-2.5 py-1.5 text-xs font-semibold transition-colors disabled:opacity-50";
@@ -15,8 +16,9 @@ const ACTIONS: { status: QuoteStatus; label: string; className: string }[] = [
   { status: "DIBATALKAN", label: "Batalkan", className: "border border-gray-300 text-gray-700 hover:bg-gray-50" },
 ];
 
-// Tombol aksi sesuai status saat ini. Validasi tetap di server (PATCH /api/quote-requests/:id).
-export default function QuoteStatusActions({ quote }: { quote: QuoteRequest }) {
+// Tombol aksi sesuai status saat ini DAN peran akun: admin membalas, pengguna menerima/menolak/membatalkan.
+// Validasi tetap di server (PATCH /api/quote-requests/:id).
+export default function QuoteStatusActions({ quote, role }: { quote: QuoteRequest; role: UserRole }) {
   const router = useRouter();
   const [replying, setReplying] = useState(false);
   const [offeredPrice, setOfferedPrice] = useState(String(quote.unitPrice));
@@ -24,7 +26,7 @@ export default function QuoteStatusActions({ quote }: { quote: QuoteRequest }) {
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
 
-  const allowed = TRANSITIONS[quote.status];
+  const allowed = TRANSITIONS[quote.status].filter((s) => canChangeQuoteStatus(role, s));
   if (allowed.length === 0) return null;
 
   const submit = async (status: QuoteStatus) => {
@@ -87,7 +89,7 @@ export default function QuoteStatusActions({ quote }: { quote: QuoteRequest }) {
       <div className="flex flex-wrap gap-1.5">
         {allowed.includes("DIBALAS") && (
           <button type="button" onClick={() => setReplying(true)} className={`${buttonClass} bg-primary text-on-primary hover:bg-primary-hover`}>
-            Balas (supplier)
+            Balas penawaran
           </button>
         )}
         {ACTIONS.filter((a) => allowed.includes(a.status)).map((a) => (
